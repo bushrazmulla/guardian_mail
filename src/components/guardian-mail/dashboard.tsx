@@ -57,6 +57,7 @@ export function GuardianMailDashboard() {
   const [replyState, setReplyState] = useState<ReplyGenerationState>({ status: 'idle', result: null, error: null });
   const [briefingState, setBriefingState] = useState<SecurityBriefingState>({ status: 'idle', result: null, error: null });
   const [summarizationState, setSummarizationState] = useState<SummarizationState>({ status: 'idle', result: null, error: null });
+  const [cachedBriefing, setCachedBriefing] = useState<string | null>(null);
   
   const [coachMessages, setCoachMessages] = useState<CoachMessage[]>([]);
   const [isCoachLoading, setIsCoachLoading] = useState(false);
@@ -93,16 +94,46 @@ export function GuardianMailDashboard() {
   useEffect(() => {
     const fetchBriefing = async () => {
       setBriefingState({ status: 'loading', result: null, error: null });
-      const { data, error } = await generateSecurityBriefingAction({});
-      if (error) {
-        setBriefingState({ status: 'error', result: null, error });
-        toast({ variant: 'destructive', title: 'Briefing Failed', description: error });
-      } else {
-        setBriefingState({ status: 'success', result: data, error: null });
+      const attempt = async () => {
+        const { data, error } = await generateSecurityBriefingAction({});
+        return { data, error };
+      };
+      let tries = 0;
+      let lastError: string | null = null;
+      while (tries < 3) {
+        const { data, error } = await attempt();
+        if (!error && data) {
+          setBriefingState({ status: 'success', result: data, error: null });
+          try { localStorage.setItem('guardian.security.briefing', JSON.stringify(data)); } catch {}
+          return;
+        }
+        lastError = error || null;
+        tries += 1;
+        await new Promise(r => setTimeout(r, 1000 * Math.pow(2, tries - 1)));
       }
+      setBriefingState({ status: 'error', result: null, error: lastError || 'Briefing unavailable.' });
+      try {
+        const raw = localStorage.getItem('guardian.security.briefing');
+        if (raw) {
+          const parsed = JSON.parse(raw);
+          if (parsed?.briefing) setCachedBriefing(parsed.briefing);
+        }
+      } catch {}
     };
     fetchBriefing();
   }, [toast]);
+
+  const retryBriefing = async () => {
+    setBriefingState({ status: 'loading', result: null, error: null });
+    const { data, error } = await generateSecurityBriefingAction({});
+    if (error) {
+      setBriefingState({ status: 'error', result: null, error });
+    } else {
+      setBriefingState({ status: 'success', result: data, error: null });
+      try { localStorage.setItem('guardian.security.briefing', JSON.stringify(data)); } catch {}
+      setCachedBriefing(null);
+    }
+  };
 
   const handleEmailSubmit = useCallback(async (values: z.infer<typeof emailSchema>) => {
     setEmailState({ status: 'loading', result: null, error: null });
@@ -262,7 +293,20 @@ export function GuardianMailDashboard() {
                         <Skeleton className="h-4 w-3/4" />
                         </div>
                     )}
-                    {briefingState.status === 'error' && <p className="text-destructive">{briefingState.error}</p>}
+                    {briefingState.status === 'error' && (
+                        <div className="space-y-3">
+                          <div className="text-destructive">{briefingState.error}</div>
+                          <div className="flex gap-2">
+                            <Button variant="outline" onClick={retryBriefing}><Loader2 className="mr-2 animate-spin" />Retry</Button>
+                          </div>
+                          {cachedBriefing && (
+                            <div className="rounded-md border p-3">
+                              <div className="text-xs text-muted-foreground mb-2">Showing last successful briefing</div>
+                              <div className="prose prose-sm dark:prose-invert max-w-none" dangerouslySetInnerHTML={{ __html: marked(cachedBriefing) }} />
+                            </div>
+                          )}
+                        </div>
+                    )}
                     {briefingState.status === 'success' && briefingState.result && (
                         <div
                         className="prose prose-sm dark:prose-invert max-w-none"
@@ -330,6 +374,7 @@ export function GuardianMailDashboard() {
             <Card>
               <CardHeader>
                 <CardTitle className="font-headline flex items-center gap-2"><Bot /> Email Details</CardTitle>
+                
                 <CardDescription>Enter the email information below or load an example.</CardDescription>
               </CardHeader>
               <CardContent>
