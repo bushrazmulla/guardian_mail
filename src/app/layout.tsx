@@ -6,6 +6,7 @@ import { FirebaseClientProvider } from '@/firebase';
 import { DashboardStateProvider } from '@/hooks/use-dashboard-state';
 import { ThemeProvider } from '@/components/theme-provider';
 import { EmailProvider } from '@/hooks/use-email-state';
+import Navbar from '@/components/Navbar';
 
 export const metadata: Metadata = {
   title: 'GuardianMail - AI-Powered Phishing Detection',
@@ -35,6 +36,7 @@ export default function RootLayout({
           <FirebaseClientProvider>
             <DashboardStateProvider>
               <EmailProvider>
+                <Navbar />
                 {children}
               </EmailProvider>
             </DashboardStateProvider>
